@@ -1,0 +1,61 @@
+# Windows 构建与运行指南
+
+本指南说明如何为 Windows 10/11 构建并运行 Shortwave。
+
+## 前置要求
+
+| 组件 | 说明 |
+|---|---|
+| Rust stable（MSVC 工具链） | 通过 <https://rustup.rs/> 安装，默认目标 `x86_64-pc-windows-msvc` |
+| Visual Studio 2022 Build Tools | 安装“使用 C++ 的桌面开发”工作负载，以提供 MSVC 链接器 |
+| WebView2 Runtime | Windows 11 通常已内置；Windows 10 可从 Microsoft Edge WebView2 官网安装 |
+| Node.js（可选） | 仅在修改或检查 `ui/app.js` 时用于 `node --check` |
+
+项目已包含生成好的应用图标（`icons/`），正常构建不需要 Node.js 或额外图标工具。
+
+## 开发运行
+
+在仓库根目录执行：
+
+```powershell
+cargo run
+```
+
+首次编译需要下载并构建 Tauri、rodio/Symphonia、rusqlite 等依赖，耗时数分钟；之后为增量编译。调试版会附带控制台窗口输出 `tracing` 日志，可设置 `RUST_LOG=debug` 查看更详细日志。发布版通过 `main.rs` 的 `windows_subsystem = "windows"` 隐藏控制台。
+
+## 发布构建
+
+```powershell
+cargo build --release
+```
+
+产物为 `target\release\shortwave-win.exe`（便携版单文件可执行程序）。`Cargo.toml` 中启用了 `lto`、`opt-level = "s"` 与符号剥离以减小体积。首次发布编译会重新编译依赖，耗时更长。
+
+当前 `tauri.conf.json` 中 `bundle.active` 为 `false`，所以上述命令只生成可执行文件，不生成 MSI/NSIS 安装包。若需要安装包，可安装与 Tauri 2 匹配的 CLI（如 `cargo install tauri-cli --locked`），启用 `bundle.active` 并确认 `bundle.icon` 中的图标路径有效，然后执行 `cargo tauri build`。安装包工具链可能需要联网下载 NSIS/WiX。
+
+## 数据位置
+
+| 内容 | 路径 |
+|---|---|
+| 数据库 | `%LOCALAPPDATA%\Shortwave\library.db` |
+| 设置 | `%LOCALAPPDATA%\Shortwave\settings.json` |
+| 录制（默认） | `%USERPROFILE%\Music\Shortwave Recordings\*.wav` |
+
+录制文件为标准 RIFF/WAVE：PCM、16-bit、声道数与采样率取自当前解码流（实测某 MP3 电台为 44.1 kHz 双声道）。可在设置页修改录制目录与音量。
+
+## 验证
+
+```powershell
+cargo test
+node --check ui/app.js
+```
+
+前端通过 Tauri 的 `withGlobalTauri` 调用 `window.__TAURI__.core.invoke`；没有前端构建步骤，修改 `ui/` 后重新运行或重新编译即可生效。发布版会内嵌 `ui/` 静态资源。
+
+## 常见问题
+
+- **找不到 `cargo`**：Rust 默认安装到 `%USERPROFILE%\.cargo\bin`，请将该目录加入当前终端 `PATH`，或重新打开终端。
+- **`link.exe not found`**：安装 Visual Studio Build Tools 的 C++ 桌面开发工作负载后重开终端。
+- **窗口空白或无法创建 WebView**：确认已安装 WebView2 Runtime。
+- **某个电台一直显示“正在连接”或提示解码失败**：该电台可能离线、限制地区或使用 AAC+/HLS 等未支持格式，请尝试其他电台。
+- **没有声音**：检查系统输出设备、应用是否静音以及音量滑块；播放成功后电台卡片和底部播放器会显示暂停按钮。

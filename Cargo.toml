@@ -1,0 +1,45 @@
+[package]
+name = "shortwave-win"
+version = "0.1.0"
+description = "Shortwave for Windows - Tauri port of the Linux internet radio player"
+authors = ["Ported from Shortwave by Felix Häcker (GPL-3.0-or-later)"]
+license = "GPL-3.0-or-later"
+edition = "2021"
+rust-version = "1.77"
+
+[build-dependencies]
+tauri-build = { version = "2.0", features = [] }
+
+[dependencies]
+# ── Tauri ───────────────────────────────────────────────────────────────────
+tauri = { version = "2.1", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# ── Core logic ──────────────────────────────────────────────────────────────
+tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "sync", "time", "fs"] }
+reqwest = { version = "0.12", features = ["json", "blocking", "rustls-tls"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+parking_lot = "0.12"
+
+# ── Database (embedded SQLite) ──────────────────────────────────────────────
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+# ── Audio playback ──────────────────────────────────────────────────────────
+rodio = { version = "0.19", features = ["symphonia-aac", "symphonia-isomp4"] }
+
+# ── Cross-platform directories ───────────────────────────────────────────────
+dirs = "5"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
