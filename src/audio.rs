@@ -8,13 +8,15 @@
 
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
+use std::process::{Child, Command as ProcessCommand, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Keep a small sliding window of the stream in memory. Decoders may seek
@@ -22,6 +24,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// remain addressable; after that only a short tail is retained.
 const MAX_BUFFER_BYTES: usize = 4 * 1024 * 1024;
 const RETAIN_BYTES: usize = 256 * 1024;
+const FFMPEG_VERSION_PREFIX: &str = "ffmpeg version 9.1";
+const FFMPEG_SHA256: &str = "ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07";
+const FFMPEG_PCM_BUFFER_BYTES: usize = 32 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -71,8 +76,10 @@ enum Command {
 
 struct LoadResult {
     generation: u64,
-    result: Result<Decoder<RadioStream>, String>,
+    result: Result<AudioSource, String>,
 }
+
+type AudioSource = Box<dyn Source<Item = i16> + Send>;
 
 struct Shared {
     state: AtomicU32,
@@ -428,7 +435,8 @@ impl Worker {
 }
 
 /// Blocking HTTP open + decoder probe. Runs on a loader thread only.
-fn open_stream(url: &str) -> Result<Decoder<RadioStream>, String> {
+fn open_stream(url: &str) -> Result<AudioSource, String> {
+    if url.to_ascii_lowercase().contains(".m3u8") { return open_ffmpeg_stream(url); }
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .redirect(reqwest::redirect::Policy::limited(8))
@@ -454,9 +462,193 @@ fn open_stream(url: &str) -> Result<Decoder<RadioStream>, String> {
     }
 
     let stream = RadioStream::new(Box::new(response));
-    Decoder::new(stream).map_err(|error| {
-        format!("无法解码音频流（{error}）。该电台可能使用 AAC+/HLS 等暂不支持的格式")
-    })
+    match Decoder::new(stream) {
+        Ok(decoder) => Ok(Box::new(decoder)),
+        Err(error) => open_ffmpeg_stream_with_context(url, error.to_string()),
+    }
+}
+
+fn ffmpeg_path() -> Result<std::path::PathBuf, String> {
+    static PATH: OnceLock<Result<std::path::PathBuf, String>> = OnceLock::new();
+    PATH.get_or_init(resolve_ffmpeg_path).clone()
+}
+
+fn resolve_ffmpeg_path() -> Result<std::path::PathBuf, String> {
+    let candidates = std::env::var_os("SHORTWAVE_FFMPEG_PATH")
+        .map(std::path::PathBuf::from)
+        .into_iter()
+        .chain(std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("ffmpeg.exe"))));
+    let path = candidates
+        .into_iter()
+        .find(|candidate| candidate.is_file())
+        .ok_or_else(|| "缺少随应用提供的 FFmpeg 9.1（请将 ffmpeg.exe 放在 Shortwave.exe 同目录）".to_string())?;
+
+    let mut file = File::open(&path).map_err(|error| format!("无法读取随包 FFmpeg：{error}"))?;
+    let mut hasher = Sha256::new();
+    let mut hash_buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut hash_buffer).map_err(|error| format!("无法校验随包 FFmpeg：{error}"))?;
+        if read == 0 { break; }
+        hasher.update(&hash_buffer[..read]);
+    }
+    let actual_hash = format!("{:x}", hasher.finalize());
+    if !actual_hash.eq_ignore_ascii_case(FFMPEG_SHA256) {
+        return Err(format!("FFmpeg 完整性校验失败（SHA-256 不匹配）：{}", path.display()));
+    }
+
+    let output = ProcessCommand::new(&path)
+        .arg("-version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|error| format!("无法确认随包 FFmpeg 版本：{error}"))?;
+    let version = String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() || !version.starts_with(FFMPEG_VERSION_PREFIX) {
+        return Err(format!("需要经审查的 FFmpeg 9.1 构建，实际为 {}", version.lines().next().unwrap_or("未知版本")));
+    }
+    Ok(path)
+}
+
+fn open_ffmpeg_stream(url: &str) -> Result<AudioSource, String> {
+    open_ffmpeg_stream_with_context(url, "FFmpeg HLS/HE-AAC 解码".into())
+}
+
+fn open_ffmpeg_stream_with_context(url: &str, context: String) -> Result<AudioSource, String> {
+    let mut command = ProcessCommand::new(ffmpeg_path()?);
+    command.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-rw_timeout", "15000000",
+        "-protocol_whitelist", "http,https,tcp,tls,crypto,data", "-i", url,
+        "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1"])
+        .stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
+    #[cfg(windows)]
+    { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
+    let mut child = command.spawn().map_err(|error| format!("{context}：无法启动经校验的随包 FFmpeg（{error}）"))?;
+    let stdout = child.stdout.take().ok_or("FFmpeg 未提供 PCM 输出")?;
+    let stderr = child.stderr.take().ok_or("FFmpeg 未提供错误输出")?;
+    thread::Builder::new().name("shortwave-ffmpeg-log".into()).spawn(move || {
+        let mut stderr = stderr; let mut chunk = [0u8; 4096];
+        while let Ok(read) = stderr.read(&mut chunk) {
+            if read == 0 { break; }
+            tracing::debug!("ffmpeg: {}", String::from_utf8_lossy(&chunk[..read]).trim());
+        }
+    }).map_err(|error| {
+        let _ = child.kill();
+        let _ = child.wait();
+        format!("无法启动 FFmpeg 日志读取线程：{error}")
+    })?;
+
+    // Read PCM from the child on a dedicated thread and hand fixed-size
+    // chunks to the audio callback. The callback must never block on pipe
+    // I/O: a network stall would otherwise stall the output device thread.
+    let (tx, rx) = mpsc::sync_channel::<Vec<i16>>(16);
+    let stop = Arc::new(AtomicBool::new(false));
+    let reader_stop = Arc::clone(&stop);
+    let reader = thread::Builder::new()
+        .name("shortwave-ffmpeg-pcm".into())
+        .spawn(move || {
+            let mut stdout = stdout;
+            let mut pcm = [0u8; FFMPEG_PCM_BUFFER_BYTES + 1];
+            let mut carry = 0usize;
+            loop {
+                if reader_stop.load(Ordering::Relaxed) { break; }
+                let read = match stdout.read(&mut pcm[carry..FFMPEG_PCM_BUFFER_BYTES + 1]) {
+                    Ok(0) => break,
+                    Ok(read) => read,
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                };
+                let pcm_len = carry + read;
+                let sample_bytes = pcm_len - (pcm_len % 2);
+                let mut samples = Vec::with_capacity(sample_bytes / 2);
+                for pair in pcm[..sample_bytes].chunks_exact(2) {
+                    samples.push(i16::from_le_bytes([pair[0], pair[1]]));
+                }
+                if sample_bytes < pcm_len {
+                    pcm[0] = pcm[sample_bytes];
+                    carry = 1;
+                } else {
+                    carry = 0;
+                }
+                if samples.is_empty() { continue; }
+                if tx.send(samples).is_err() { break; }
+            }
+        })
+        .map_err(|error| {
+            let _ = child.kill();
+            let _ = child.wait();
+            format!("无法启动 FFmpeg PCM 读取线程：{error}")
+        })?;
+
+    Ok(Box::new(FfmpegPcmSource {
+        child,
+        rx: Some(rx),
+        current: Vec::new(),
+        pos: 0,
+        ended: false,
+        stop,
+        reader: Some(reader),
+    }))
+}
+
+struct FfmpegPcmSource {
+    child: Child,
+    rx: Option<mpsc::Receiver<Vec<i16>>>,
+    current: Vec<i16>,
+    pos: usize,
+    ended: bool,
+    stop: Arc<AtomicBool>,
+    reader: Option<thread::JoinHandle<()>>,
+}
+impl Iterator for FfmpegPcmSource {
+    type Item = i16;
+    fn next(&mut self) -> Option<i16> {
+        if self.ended { return None; }
+        if self.pos < self.current.len() {
+            let sample = self.current[self.pos];
+            self.pos += 1;
+            return Some(sample);
+        }
+        let Some(rx) = self.rx.as_ref() else {
+            self.ended = true;
+            return None;
+        };
+        match rx.try_recv() {
+            Ok(chunk) => {
+                self.current = chunk;
+                self.pos = 0;
+                if self.current.is_empty() { return Some(0); }
+                self.pos = 1;
+                Some(self.current[0])
+            }
+            // Underrun: feed digital silence and keep the stream alive while
+            // FFmpeg reconnects or the network recovers.
+            Err(mpsc::TryRecvError::Empty) => Some(0),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.ended = true;
+                None
+            }
+        }
+    }
+}
+impl Source for FfmpegPcmSource {
+    fn current_frame_len(&self) -> Option<usize> { None }
+    fn channels(&self) -> u16 { 2 }
+    fn sample_rate(&self) -> u32 { 44_100 }
+    fn total_duration(&self) -> Option<Duration> { None }
+}
+impl Drop for FfmpegPcmSource {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if !self.ended {
+            let _ = self.child.kill();
+        }
+        // Drop the receiver first so a reader blocked in `send` wakes up.
+        self.rx.take();
+        if let Some(reader) = self.reader.take() {
+            let _ = reader.join();
+        }
+        let _ = self.child.wait();
+    }
 }
 
 struct StreamInner {

@@ -145,9 +145,6 @@ pub fn play_station(
         .stream_url()
         .cloned()
         .ok_or_else(|| "这个电台没有可用的流媒体地址".to_string())?;
-    if station.metadata.hls == 1 || url.path().to_ascii_lowercase().ends_with(".m3u8") {
-        return Err("该电台使用 HLS 流，目前暂不支持播放".to_string());
-    }
     state.engine.play(url.as_str())?;
     *state.current_station.lock() = Some(station);
     emit_status(&app, &state);

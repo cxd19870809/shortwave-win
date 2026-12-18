@@ -1,14 +1,20 @@
-# Shortwave for Windows
+# Shortwave for Windows v0.1.1
 
 一款为 Windows 打造的桌面网络电台应用，设计灵感来自 GNOME 电台播放器 [Shortwave](https://gitlab.gnome.org/World/Shortwave)。使用 **Rust + Tauri 2 + WebView2** 构建：Rust 负责网络、音频、SQLite 与设置，HTML/CSS/JS 提供暖纸色编辑风格的界面。
 
 ![Shortwave 正在播放电台](screenshots/discover.png)
 
+## v0.1.1 更新
+
+- 支持 HLS（`.m3u8`）与内置解码器无法处理的 AAC+ 等音频流，自动回退到经过完整性校验的 FFmpeg。
+- FFmpeg PCM 输出改为独立线程分块读取，通过有界通道送入音频回调，减少逐样本管道读取的 CPU 开销，避免网络等待阻塞音频输出线程。
+- 补充 FFmpeg 下载、安装、SHA-256 校验及构建来源说明。
+
 ## 功能
 
 - **发现电台**：从 RadioBrowser 社区目录读取全球电台，展示名称、国家、语言、编码与码率，默认按社区投票热度排序。
 - **搜索与筛选**：按电台名称搜索；支持爵士、古典、新闻、摇滚、电子、Lo-fi 风格标签，以及国家、语言筛选；网络失败时可一键重试。
-- **流媒体播放**：通过 HTTP(S) 直接播放公开音频流，支持暂停、继续、停止、切换电台、音量调节与静音。解码由 `rodio` + Symphonia 完成，支持 MP3、AAC/ADTS、Ogg Vorbis、FLAC、WAV 等常见格式。
+- **流媒体播放**：通过 HTTP(S) 直接播放公开音频流，支持暂停、继续、停止、切换电台、音量调节与静音。MP3、AAC/ADTS、Ogg Vorbis、FLAC、WAV 等由内置 `rodio` + Symphonia 解码；HLS（`.m3u8`）以及 Symphonia 无法解码的 AAC+ 等流回退到经 SHA-256 校验的随包 FFmpeg。
 - **媒体库**：收藏/取消收藏电台，保存在本机 SQLite 数据库中，重启后仍在。
 - **自定义电台**：在媒体库粘贴公开的 HTTP(S) 音频流地址并命名，即可像内置电台一样收藏、播放与录制。
 - **录制为 WAV**：播放或暂停时录制解码后的 PCM 音频，输出标准 16-bit WAV 文件；录制按钮实时显示时长。
@@ -25,9 +31,29 @@ cargo run              # 调试运行
 cargo build --release  # 生成便携版可执行文件
 ```
 
-发布构建位于 `target\release\shortwave-win.exe`，可单独复制运行。当前仓库默认生成便携版可执行文件，未启用 MSI/NSIS 安装包打包；如需安装包，可安装 Tauri CLI 后在 `tauri.conf.json` 中启用 `bundle.active` 并配置 Windows 打包目标。
+发布构建位于 `target\release\shortwave-win.exe`。`dist\` 为本地便携版目录，不纳入 Git；从源码克隆仓库后，需要自行构建应用并按下节下载 FFmpeg。当前默认未启用 MSI/NSIS 安装包打包；如需安装包，可安装 Tauri CLI 后在 `tauri.conf.json` 中启用 `bundle.active` 并配置 Windows 打包目标。
 
 完整构建说明见 [WINDOWS.md](WINDOWS.md)。
+
+## 下载与安装 FFmpeg
+
+HLS 与内置解码器无法处理的 AAC+ 等音频流需要 **Gyan FFmpeg 9.1 essentials（Windows x64 静态构建）**：
+
+1. 下载 [FFmpeg 9.1 essentials 压缩包（.7z）](https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.7z)；[构建提供方下载页](https://www.gyan.dev/ffmpeg/builds/)提供版本说明。
+2. 解压后，将 `bin\ffmpeg.exe` 放到 Shortwave 可执行文件的同一目录；开发运行时放到 `target\debug\`，发布构建放到 `target\release\`。也可以在启动应用前，将 `SHORTWAVE_FFMPEG_PATH` 环境变量设为 `ffmpeg.exe` 的完整路径。
+3. 确认下列 SHA-256 与解压后的 **ffmpeg.exe 文件**一致。应用会在首次调用 FFmpeg 时校验固定哈希与版本；其他版本或构建即使名称相同也无法通过校验。
+
+```text
+ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07
+```
+
+可用 PowerShell 检查文件：
+
+```powershell
+Get-FileHash .\ffmpeg.exe -Algorithm SHA256
+```
+
+随便携版分发时请保留 FFmpeg 压缩包中的许可证（本地发布目录命名为 `FFmpeg-LICENSE.txt`），并按 GPL 要求提供对应源码信息。压缩包哈希、构建来源、许可证与源码地址见 [tools/FFMPEG_BUILD_INFO.md](tools/FFMPEG_BUILD_INFO.md)。
 
 ## 数据与文件位置
 
@@ -57,7 +83,7 @@ shortwave-win/
 │   └── settings.rs       JSON 设置读写
 ├── ui/                   前端界面（index.html / styles.css / app.js）
 ├── icons/                应用图标
-├── tools/                图标生成脚本
+├── tools/                图标生成脚本、FFmpeg 构建审计说明
 ├── docs/MODULES.md       模块说明
 └── screenshots/          运行界面截图
 ```
@@ -73,7 +99,7 @@ Rust 单元测试覆盖：RadioBrowser 镜像回退顺序、SQLite 媒体库读�
 
 ## 已知限制
 
-- 播放的是电台提供的原始音频流；AAC+、HLS (`.m3u8`) 等格式暂不支持，无法解码时会显示错误提示，可换其他电台。
+- HLS（`.m3u8`）与内置解码器无法处理的 AAC+ 等流依赖固定构建的 FFmpeg，安装方法见上方“下载与安装 FFmpeg”；DRM 流（如 Widevine/PlayReady）不在支持范围内。
 - 当前未实现 ICY 实时曲目信息、桌面通知、系统媒体控制（SMTC）、全局多媒体键、Chromecast 投送与开机自启；快捷键仅在应用窗口聚焦时生效。
 - 界面语言为简体中文，暂无多语言切换。
 - 录制的是解码后的 16-bit PCM WAV，文件较大；录制随当前播放会话结束而自动保存。

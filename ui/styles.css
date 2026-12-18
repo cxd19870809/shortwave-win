@@ -535,7 +535,6 @@ kbd { font-family: var(--mono); font-size: 9.5px; padding: 2px 7px; border: 1px 
 
 /* ── Animations ────────────────────────────────────────── */
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: .38; } }
 @keyframes shimmer { 100% { transform: translateX(100%); } }
 @keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
@@ -547,7 +546,6 @@ kbd { font-family: var(--mono); font-size: 9.5px; padding: 2px 7px; border: 1px 
   .view.active, .modal-backdrop, .modal, .toast, .toast.is-leaving { animation: none !important; }
   .on-air-card.is-live .on-air-dot, .record-btn.is-recording .record-dot { animation: none !important; }
   .station-card.is-loading .station-avatar::after, .card-play .card-spinner, .play-spinner, .sk::after { animation: none !important; }
-  .orbit-2 { animation: none !important; }
   .primary-btn:hover, .card-play:hover, .play-btn:hover:not(:disabled), .play-btn:active:not(:disabled), .volume-slider::-webkit-slider-thumb:hover { transform: none; }
   *, *::before, *::after { transition-duration: .01ms !important; }
 }

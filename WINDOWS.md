@@ -57,5 +57,9 @@ node --check ui/app.js
 - **找不到 `cargo`**：Rust 默认安装到 `%USERPROFILE%\.cargo\bin`，请将该目录加入当前终端 `PATH`，或重新打开终端。
 - **`link.exe not found`**：安装 Visual Studio Build Tools 的 C++ 桌面开发工作负载后重开终端。
 - **窗口空白或无法创建 WebView**：确认已安装 WebView2 Runtime。
-- **某个电台一直显示“正在连接”或提示解码失败**：该电台可能离线、限制地区或使用 AAC+/HLS 等未支持格式，请尝试其他电台。
+- **某个电台一直显示“正在连接”或提示解码失败**：该电台可能离线、限制地区或使用不支持的 DRM 格式；AAC+/HLS 播放需要可用的 FFmpeg 二进制。
 - **没有声音**：检查系统输出设备、应用是否静音以及音量滑块；播放成功后电台卡片和底部播放器会显示暂停按钮。
+
+## FFmpeg
+
+HLS 与内置解码器无法处理的 HE-AAC 等流需要独立 FFmpeg 可执行文件。下载 [Gyan FFmpeg 9.1 essentials（.7z）](https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.7z)，解压后将 `bin\ffmpeg.exe` 放在 Shortwave 可执行文件同目录（开发运行使用 `target\debug\`，发布构建使用 `target\release\`），或设置 `SHORTWAVE_FFMPEG_PATH` 指向它。`dist\` 是本地发布目录，不纳入 Git；克隆仓库后需要自行准备 FFmpeg。Shortwave 只接受 SHA-256 匹配且版本为 9.1 的固定构建，不会从 `PATH` 任意回退；普通可解码直连流仍优先由内置 rodio/Symphonia 处理。安装与哈希校验方法见 [README.md](README.md#下载与安装-ffmpeg)，构建来源、哈希与许可证信息见 [tools/FFMPEG_BUILD_INFO.md](tools/FFMPEG_BUILD_INFO.md)。DRM 保护流不受支持。

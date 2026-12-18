@@ -62,7 +62,7 @@
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.96 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.04H3v-4h.08A1.7 1.7 0 0 0 4.6 8.96a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 8.96 4.6 1.7 1.7 0 0 0 10 3.08V3h4v.08a1.7 1.7 0 0 0 1.04 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06a1.7 1.7 0 0 0-.34 1.87A1.7 1.7 0 0 0 20.92 10H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
             <span>设置</span>
           </button>
-          <div class="sidebar-version">Shortwave <span>v0.1.0</span></div>
+          <div class="sidebar-version">Shortwave <span>v0.1.1</span></div>
         </div>
       </aside>
 
@@ -231,7 +231,7 @@
                 </div>
                 <h3>Shortwave</h3>
                 <p>为 Windows 打造的桌面网络电台。听音乐、新闻与来自世界各地的声音。</p>
-                <div class="about-version"><span>版本</span><strong>0.1.0</strong></div>
+                <div class="about-version"><span>版本</span><strong>0.1.1</strong></div>
                 <div class="about-version"><span>电台目录</span><strong>RadioBrowser</strong></div>
               </section>
               <section class="shortcut-card">
@@ -302,7 +302,7 @@
         <input id="custom-name" class="text-input" type="text" placeholder="例如：我的深夜爵士台" maxlength="120" />
         <label class="field-label" for="custom-url">流媒体 URL</label>
         <input id="custom-url" class="text-input" type="url" spellcheck="false" placeholder="https://example.com/stream.mp3" />
-        <p class="field-hint">支持 MP3、AAC、OGG、FLAC、WAV 等音频流，暂不支持 HLS（.m3u8）。</p>
+        <p class="field-hint">支持 MP3、AAC/AAC+、OGG、FLAC、WAV 及 HLS（.m3u8）音频流；HLS 与 Symphonia 无法解码的 AAC+ 由随应用提供的 FFmpeg 解码。</p>
         <div id="custom-error" class="form-error" role="alert" hidden></div>
         <div class="modal-actions">
           <button id="cancel-modal-btn" class="ghost-btn" type="button">取消</button>

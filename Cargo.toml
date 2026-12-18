@@ -1,6 +1,6 @@
 [package]
 name = "shortwave-win"
-version = "0.1.0"
+version = "0.1.1"
 description = "Shortwave for Windows - Tauri port of the Linux internet radio player"
 authors = ["Ported from Shortwave by Felix Häcker (GPL-3.0-or-later)"]
 license = "GPL-3.0-or-later"
@@ -31,6 +31,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 
 # ── Audio playback ──────────────────────────────────────────────────────────
 rodio = { version = "0.19", features = ["symphonia-aac", "symphonia-isomp4"] }
+sha2 = "0.10"
 
 # ── Cross-platform directories ───────────────────────────────────────────────
 dirs = "5"
