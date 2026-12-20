@@ -62,7 +62,7 @@
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.96 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.04H3v-4h.08A1.7 1.7 0 0 0 4.6 8.96a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 8.96 4.6 1.7 1.7 0 0 0 10 3.08V3h4v.08a1.7 1.7 0 0 0 1.04 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06a1.7 1.7 0 0 0-.34 1.87A1.7 1.7 0 0 0 20.92 10H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
             <span>设置</span>
           </button>
-          <div class="sidebar-version">Shortwave <span>v0.1.1</span></div>
+          <div class="sidebar-version">Shortwave <span>v0.1.2</span></div>
         </div>
       </aside>
 
@@ -215,6 +215,14 @@
                 </div>
               </section>
 
+              <section class="setting-card">
+                <div class="setting-body">
+                  <label class="setting-title" for="set-notifications"><input id="set-notifications" type="checkbox" /> 桌面播放通知</label>
+                  <p class="setting-desc">在开始播放或曲目变化时显示静音通知。默认关闭，可随时修改并保存。</p>
+                  <button id="test-notification" class="secondary-btn" type="button">发送测试通知</button>
+                </div>
+              </section>
+
               <div class="settings-actions">
                 <button id="save-settings-btn" class="primary-btn" type="submit">
                   <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
@@ -231,7 +239,7 @@
                 </div>
                 <h3>Shortwave</h3>
                 <p>为 Windows 打造的桌面网络电台。听音乐、新闻与来自世界各地的声音。</p>
-                <div class="about-version"><span>版本</span><strong>0.1.1</strong></div>
+                <div class="about-version"><span>版本</span><strong>0.1.2</strong></div>
                 <div class="about-version"><span>电台目录</span><strong>RadioBrowser</strong></div>
               </section>
               <section class="shortcut-card">
@@ -239,6 +247,7 @@
                 <div class="shortcut-row"><span>播放 / 暂停</span><kbd>Space</kbd></div>
                 <div class="shortcut-row"><span>静音 / 取消静音</span><kbd>M</kbd></div>
                 <div class="shortcut-row"><span>开始 / 停止录制</span><kbd>R</kbd></div>
+                <p class="setting-desc">系统媒体面板和键盘多媒体键支持后台播放 / 暂停、停止；上一曲 / 下一曲切换媒体库电台。</p>
               </section>
             </aside>
           </form>

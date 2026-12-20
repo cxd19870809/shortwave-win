@@ -3444,9 +3444,10 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shortwave-win"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dirs 5.0.1",
+ "encoding_rs",
  "parking_lot",
  "reqwest 0.12.28",
  "rodio",
@@ -3462,6 +3463,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+ "windows 0.62.2",
 ]
 
 [[package]]

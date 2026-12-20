@@ -7,12 +7,12 @@ Shortwave for Windows 使用 Tauri 2 组织为一个 Rust 库 + 桌面入口 + �
 | 文件 | 职责 |
 |---|---|
 | `src/main.rs` | 可执行入口；发布构建设置 `windows_subsystem = "windows"` |
-| `src/lib.rs` | 初始化日志与数据目录，创建 `AppState`，注册 16 个 Tauri 命令并启动窗口 |
+| `src/lib.rs` | 初始化日志与数据目录，创建 `AppState`，注册 17 个 Tauri 命令、启动桌面集成并在退出时停止播放 |
 | `src/commands.rs` | 搜索、播放控制、媒体库增删查、设置读写、录制开关；将引擎状态序列化为 `PlaybackStatus` 并发送 `playback-changed` 事件 |
 
 ### Tauri 命令
 
-`search_stations`、`play_station`、`pause`、`resume`、`stop`、`get_playback_status`、`set_volume`、`toggle_mute`、`add_station_to_library`、`add_custom_station`、`remove_station_from_library`、`list_library_stations`、`get_settings`、`update_settings`、`start_recording`、`stop_recording`。
+`search_stations`、`play_station`、`pause`、`resume`、`stop`、`get_playback_status`、`set_volume`、`toggle_mute`、`add_station_to_library`、`add_custom_station`、`remove_station_from_library`、`list_library_stations`、`get_settings`、`update_settings`、`start_recording`、`stop_recording`、`test_notification`。
 
 ## 数据模型与目录接入
 
@@ -35,6 +35,16 @@ Shortwave for Windows 使用 Tauri 2 组织为一个 Rust 库 + 桌面入口 + �
 - `RadioStream` 实现 `Read + Seek`：内部是带滑动窗口的缓冲区，前 4 MiB 保留以支持解码器回读探测，超过后仅保留尾部 256 KiB。这样既不需要先下载完整响应，也能解码直播流。
 - `RecorderControl` 在解码输出链上旁路采集 `i16` 采样，写入标准 WAV：先写 44 字节头，停止时刷新并回填 RIFF 与 data 块长度。默认目录为系统音乐目录下的 `Shortwave Recordings`，文件名会清理非法字符并附加时间戳。
 - 播放状态：`stopped`、`loading`、`playing`、`paused`、`error`。直播流意外结束时自动回到 `stopped`；错误信息保存在状态中供界面提示。
+
+## ICY 与 Windows 桌面集成
+
+`src/icy.rs` 按 `icy-metaint` 剥离元数据块，支持 UTF-8 和 Windows-1252 的 `StreamTitle`、空块及明确清空标题；每块最多 4080 字节，不分配与元数据间隔成比例的缓冲。FFmpeg 通过其 verbose 日志中的 ICY 更新回传标题，日志读取线程将单行限制在 8192 字节。标题发布均检查播放代次，过期会话无法覆盖当前曲目。
+
+`src/desktop.rs` 在原生线程中每 250 ms 检查状态，仅状态变化时发送 `playback-changed` 并更新系统面板，窗口后台节流不影响同步。通知策略对重复曲目去重，将快速变化合并为最新一条，间隔至少 15 秒；通知开关沿用持久化的 `notifications` 字段。
+
+`src/windows_desktop.rs` 使用 WinRT 的窗口级 SMTC 提供系统面板及后台多媒体键；播放、暂停、停止与前端使用同一音频命令，上一曲/下一曲循环选择媒体库电台，直播不启用快进/快退。通知首次使用时注册当前用户的 AppUserModelID，通过原生 Toast API 显示静音通知，使用固定 tag/group 替换上一条，且转义电台和曲目文本。退出时注销按钮处理器并释放 COM 初始化。
+
+主窗口的 `capabilities/main.json` 允许监听与取消监听原生事件。播放期间保留 SMTC 的播放/暂停能力，通过 `PlaybackStatus` 表达当前状态；界面和系统命令均等待音频工作线程完成暂停/继续后再同步状态。
 
 ## 持久化
 

@@ -54,6 +54,10 @@ node --check ui/app.js
 
 ## 常见问题
 
+- **后台多媒体键与系统面板**：开始播放后，Windows 媒体面板会显示电台及 ICY 曲目；播放/暂停、停止键可在应用未聚焦或最小化时使用，上一曲/下一曲循环切换媒体库电台。媒体键由 Windows 分配给当前媒体会话，不会独占其他播放器的按键。
+- **桌面通知未显示**：在 Shortwave 设置中开启“桌面播放通知”并保存，或点击“发送测试通知”；检查 Windows 的通知设置和勿扰模式。首次通知会在 `HKCU\Software\Classes\AppUserModelId\de.haeckerfelix.Shortwave` 注册当前用户通知身份，便携版无需管理员权限。
+- **没有实时曲名**：电台必须提供 ICY `StreamTitle`，否则继续显示电台信息；HLS ID3 等其他元数据协议暂未接入。
+
 - **找不到 `cargo`**：Rust 默认安装到 `%USERPROFILE%\.cargo\bin`，请将该目录加入当前终端 `PATH`，或重新打开终端。
 - **`link.exe not found`**：安装 Visual Studio Build Tools 的 C++ 桌面开发工作负载后重开终端。
 - **窗口空白或无法创建 WebView**：确认已安装 WebView2 Runtime。

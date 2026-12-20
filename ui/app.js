@@ -651,12 +651,14 @@ function updatePlayer() {
   } else {
     titleEl.textContent = stationName(station);
     titleEl.title = stationName(station);
-    if (mode === 'playing') subEl.textContent = `${metaLine(station)} · 正在播放`;
+    if (mode === 'playing') subEl.textContent = status.track_title || `${metaLine(station)} · 正在播放`;
     else if (mode === 'loading') subEl.textContent = '正在连接音频流…';
-    else if (mode === 'paused') subEl.textContent = '已暂停 · 点击播放键继续';
+    else if (mode === 'paused') subEl.textContent = status.track_title ? `${status.track_title} · 已暂停` : '已暂停 · 点击播放键继续';
     else if (mode === 'error') subEl.textContent = status.error || '无法播放这个电台';
     else subEl.textContent = '已停止播放';
   }
+
+  subEl.title = subEl.textContent;
 
   const playBtn = $('#play-btn');
   playBtn.disabled = !station || mode === 'loading';
@@ -691,7 +693,7 @@ function updateSidebar() {
   $('#sidebar-station').textContent = station ? stationName(station) : '尚未播放';
   $('#sidebar-station').title = station ? stationName(station) : '';
   let hint = '世界很大，挑一个电台听听。';
-  if (mode === 'playing') hint = `${metaLine(station)} · 此刻正在播放`;
+  if (mode === 'playing') hint = status.track_title || `${metaLine(station)} · 此刻正在播放`;
   else if (mode === 'loading') hint = '正在穿过电波，连接这个电台…';
   else if (mode === 'paused') hint = '已暂停，点击播放键继续收听。';
   else if (mode === 'error') hint = '这个电台暂时无法播放，换一个试试。';
@@ -713,6 +715,7 @@ function fillSettingsForm() {
   $('#set-api-domain').value = state.settings.api_lookup_domain || '';
   $('#set-record-dir').value = state.settings.recording_track_directory || '';
   $('#set-volume').value = String(Math.round((state.settings.playback_volume ?? 0.8) * 100));
+  $('#set-notifications').checked = Boolean(state.settings.notifications);
   updateSettingsVolumeUI();
   const statusEl = $('#settings-status');
   statusEl.textContent = '';
@@ -735,6 +738,7 @@ async function saveSettings(event) {
     api_lookup_domain: domain || 'all.api.radio-browser.info',
     recording_track_directory: $('#set-record-dir').value.trim(),
     playback_volume: Number($('#set-volume').value) / 100,
+    notifications: $('#set-notifications').checked,
   };
   button.disabled = true;
   button.querySelector('span').textContent = '保存中…';
@@ -959,6 +963,10 @@ async function init() {
     return;
   }
   bindEvents();
+  $('#test-notification').addEventListener('click', async () => {
+    try { await invoke('test_notification'); showToast('已发送测试通知；如未显示，请检查 Windows 通知设置或勿扰模式。', 'info', 5000); }
+    catch (error) { showToast(friendlyError(error), 'error', 5000); }
+  });
   renderLibrary();
   let recordLabelTimer = null;
   if (tauri?.event?.listen) {
@@ -971,8 +979,10 @@ async function init() {
         recordLabelTimer = null;
         updateRecordLabel();
       }
-    }).catch(() => {
-      // Keep the one-time initial status read; status changes are otherwise event-driven.
+    }).catch((error) => {
+      console.warn('Playback event subscription failed', error);
+      // Compatibility fallback only; a normal desktop build receives events.
+      window.setInterval(pollStatus, 2000);
     });
   }
   const discovery = loadDiscovery();

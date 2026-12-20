@@ -85,6 +85,7 @@ struct Shared {
     state: AtomicU32,
     error: Mutex<Option<String>>,
     recording_path: Mutex<Option<String>>,
+    track: Mutex<(u64, Option<String>)>,
 }
 
 /// Thread-safe handle to the audio worker.
@@ -104,6 +105,7 @@ impl Engine {
             state: AtomicU32::new(PlaybackState::Stopped as u32),
             error: Mutex::new(None),
             recording_path: Mutex::new(None),
+            track: Mutex::new((0, None)),
         });
         let volume = initial_volume.clamp(0.0, 1.0);
         let worker_shared = Arc::clone(&shared);
@@ -137,6 +139,7 @@ impl Engine {
             return Err("仅支持 HTTP 或 HTTPS 音频流".to_string());
         }
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        *self.shared.track.lock().unwrap() = (generation, None);
         *self.shared.error.lock().unwrap() = None;
         self.set_state(PlaybackState::Loading);
         self.tx
@@ -149,20 +152,19 @@ impl Engine {
 
     pub fn pause(&self) {
         if self.state() == PlaybackState::Playing {
-            self.set_state(PlaybackState::Paused);
             let _ = self.tx.send(Command::Pause);
         }
     }
 
     pub fn resume(&self) {
         if self.state() == PlaybackState::Paused {
-            self.set_state(PlaybackState::Playing);
             let _ = self.tx.send(Command::Resume);
         }
     }
 
     pub fn stop(&self) {
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        *self.shared.track.lock().unwrap() = (generation, None);
         self.set_state(PlaybackState::Stopped);
         *self.shared.error.lock().unwrap() = None;
         let _ = self.tx.send(Command::Stop { generation });
@@ -178,6 +180,11 @@ impl Engine {
 
     pub fn error(&self) -> Option<String> {
         self.shared.error.lock().unwrap().clone()
+    }
+
+    pub fn track_title(&self) -> Option<String> {
+        if !matches!(self.state(), PlaybackState::Playing | PlaybackState::Paused) { return None; }
+        self.shared.track.lock().unwrap().1.clone()
     }
 
     pub fn set_volume(&self, volume: f64) {
@@ -299,10 +306,15 @@ impl Worker {
                     *self.shared.error.lock().unwrap() = None;
                     self.set_state(PlaybackState::Loading);
                     let tx = load_tx.clone();
+                    let shared = Arc::clone(&self.shared);
                     let spawned = thread::Builder::new()
                         .name("shortwave-loader".into())
                         .spawn(move || {
-                            let result = open_stream(&url);
+                            let on_track: crate::icy::TrackCallback = Arc::new(move |title| {
+                                let mut track = shared.track.lock().unwrap();
+                                if track.0 == generation { track.1 = title; }
+                            });
+                            let result = open_stream(&url, on_track);
                             let _ = tx.send(LoadResult { generation, result });
                         });
                     if let Err(error) = spawned {
@@ -410,7 +422,7 @@ impl Worker {
     }
 
     fn handle_load(&mut self, loaded: LoadResult) {
-        if loaded.generation != self.generation {
+        if loaded.generation != self.generation || loaded.generation != self.shared.track.lock().unwrap().0 {
             return; // A newer play/stop request superseded this load.
         }
         match loaded.result {
@@ -435,8 +447,8 @@ impl Worker {
 }
 
 /// Blocking HTTP open + decoder probe. Runs on a loader thread only.
-fn open_stream(url: &str) -> Result<AudioSource, String> {
-    if url.to_ascii_lowercase().contains(".m3u8") { return open_ffmpeg_stream(url); }
+fn open_stream(url: &str, on_track: crate::icy::TrackCallback) -> Result<AudioSource, String> {
+    if url.to_ascii_lowercase().contains(".m3u8") { return open_ffmpeg_stream(url, on_track); }
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(CONNECT_TIMEOUT)
         .redirect(reqwest::redirect::Policy::limited(8))
@@ -461,10 +473,13 @@ fn open_stream(url: &str) -> Result<AudioSource, String> {
         return Err(format!("电台服务器返回 HTTP {}", response.status().as_u16()));
     }
 
-    let stream = RadioStream::new(Box::new(response));
+    let interval = response.headers().get("icy-metaint")
+        .and_then(|value| value.to_str().ok()).and_then(|value| value.parse::<usize>().ok()).unwrap_or(0);
+    let reader = crate::icy::IcyReader::new(std::io::BufReader::with_capacity(32 * 1024, response), interval, on_track.clone());
+    let stream = RadioStream::new(Box::new(reader));
     match Decoder::new(stream) {
         Ok(decoder) => Ok(Box::new(decoder)),
-        Err(error) => open_ffmpeg_stream_with_context(url, error.to_string()),
+        Err(error) => open_ffmpeg_stream_with_context(url, error.to_string(), on_track),
     }
 }
 
@@ -510,13 +525,13 @@ fn resolve_ffmpeg_path() -> Result<std::path::PathBuf, String> {
     Ok(path)
 }
 
-fn open_ffmpeg_stream(url: &str) -> Result<AudioSource, String> {
-    open_ffmpeg_stream_with_context(url, "FFmpeg HLS/HE-AAC 解码".into())
+fn open_ffmpeg_stream(url: &str, on_track: crate::icy::TrackCallback) -> Result<AudioSource, String> {
+    open_ffmpeg_stream_with_context(url, "FFmpeg HLS/HE-AAC 解码".into(), on_track)
 }
 
-fn open_ffmpeg_stream_with_context(url: &str, context: String) -> Result<AudioSource, String> {
+fn open_ffmpeg_stream_with_context(url: &str, context: String, on_track: crate::icy::TrackCallback) -> Result<AudioSource, String> {
     let mut command = ProcessCommand::new(ffmpeg_path()?);
-    command.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-rw_timeout", "15000000",
+    command.args(["-nostdin", "-nostats", "-hide_banner", "-loglevel", "verbose", "-rw_timeout", "15000000",
         "-protocol_whitelist", "http,https,tcp,tls,crypto,data", "-i", url,
         "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1"])
         .stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
@@ -526,11 +541,7 @@ fn open_ffmpeg_stream_with_context(url: &str, context: String) -> Result<AudioSo
     let stdout = child.stdout.take().ok_or("FFmpeg 未提供 PCM 输出")?;
     let stderr = child.stderr.take().ok_or("FFmpeg 未提供错误输出")?;
     thread::Builder::new().name("shortwave-ffmpeg-log".into()).spawn(move || {
-        let mut stderr = stderr; let mut chunk = [0u8; 4096];
-        while let Ok(read) = stderr.read(&mut chunk) {
-            if read == 0 { break; }
-            tracing::debug!("ffmpeg: {}", String::from_utf8_lossy(&chunk[..read]).trim());
-        }
+        crate::icy::read_ffmpeg_metadata(stderr, on_track);
     }).map_err(|error| {
         let _ = child.kill();
         let _ = child.wait();
@@ -881,6 +892,35 @@ impl<S: Source<Item = i16>> Source for RecordingSource<S> {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn pause_and_resume_leave_state_for_the_audio_worker() {
+        let (tx, rx) = mpsc::channel();
+        let shared = Arc::new(Shared {
+            state: AtomicU32::new(PlaybackState::Playing as u32),
+            error: Mutex::new(None),
+            recording_path: Mutex::new(None),
+            track: Mutex::new((0, None)),
+        });
+        let engine = Engine {
+            tx,
+            shared: Arc::clone(&shared),
+            volume_bits: AtomicU32::new(0.8f32.to_bits()),
+            muted: AtomicBool::new(false),
+            generation: AtomicU64::new(0),
+        };
+
+        engine.pause();
+        assert!(matches!(rx.try_recv().unwrap(), Command::Pause));
+        // The worker checks Playing before pausing the sink. Changing the
+        // shared state in the caller would make that check skip the command.
+        assert_eq!(engine.state(), PlaybackState::Playing);
+
+        shared.state.store(PlaybackState::Paused as u32, Ordering::SeqCst);
+        engine.resume();
+        assert!(matches!(rx.try_recv().unwrap(), Command::Resume));
+        assert_eq!(engine.state(), PlaybackState::Paused);
+    }
 
     #[test]
     fn state_round_trips() {

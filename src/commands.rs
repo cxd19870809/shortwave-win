@@ -16,6 +16,8 @@ use crate::settings::{Settings, SettingsStore};
 use crate::station_request::StationRequest;
 
 pub struct AppState {
+    pub desktop_tx: Mutex<Option<std::sync::mpsc::Sender<crate::desktop::DesktopCommand>>>,
+    pub exiting: std::sync::atomic::AtomicBool,
     pub engine: Engine,
     pub library: Mutex<Option<Library>>,
     pub settings: Mutex<Settings>,
@@ -36,6 +38,8 @@ impl AppState {
             }
         };
         Self {
+            desktop_tx: Mutex::new(None),
+            exiting: std::sync::atomic::AtomicBool::new(false),
             engine,
             library: Mutex::new(library),
             settings: Mutex::new(settings),
@@ -53,6 +57,7 @@ pub struct SearchResult {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PlaybackStatus {
+    pub track_title: Option<String>,
     pub state: u32,
     pub state_name: &'static str,
     pub error: Option<String>,
@@ -66,7 +71,7 @@ fn emit_status(app: &tauri::AppHandle, state: &AppState) {
     let _ = app.emit("playback-changed", playback_status(state));
 }
 
-fn playback_status(state: &AppState) -> PlaybackStatus {
+pub(crate) fn playback_status(state: &AppState) -> PlaybackStatus {
     let playback = state.engine.state();
     let name = match playback {
         PlaybackState::Stopped => "stopped",
@@ -76,6 +81,7 @@ fn playback_status(state: &AppState) -> PlaybackStatus {
         PlaybackState::Error => "error",
     };
     PlaybackStatus {
+        track_title: state.engine.track_title(),
         state: state_to_u32(playback),
         state_name: name,
         error: state.engine.error(),
@@ -130,10 +136,16 @@ pub async fn search_stations(
 /// playback starts immediately without an extra catalogue round-trip.
 #[tauri::command]
 pub fn play_station(
-    mut station: Station,
+    station: Station,
     state: State<'_, Arc<AppState>>,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
+    begin_station(station, &state)?;
+    emit_status(&app, &state);
+    Ok(())
+}
+
+pub(crate) fn begin_station(mut station: Station, state: &AppState) -> Result<(), String> {
     if station.uuid.trim().is_empty() {
         station.uuid = station.metadata.stationuuid.clone();
     }
@@ -147,7 +159,6 @@ pub fn play_station(
         .ok_or_else(|| "这个电台没有可用的流媒体地址".to_string())?;
     state.engine.play(url.as_str())?;
     *state.current_station.lock() = Some(station);
-    emit_status(&app, &state);
     Ok(())
 }
 
@@ -229,6 +240,7 @@ pub fn add_station_to_library(
     let guard = state.library.lock();
     let library = guard.as_ref().ok_or_else(|| "媒体库不可用，请检查数据目录权限".to_string())?;
     library.add_station(&station)?;
+    crate::desktop::refresh(&state);
     Ok(library.list_stations())
 }
 
@@ -255,6 +267,7 @@ pub fn add_custom_station(
     let guard = state.library.lock();
     let library = guard.as_ref().ok_or_else(|| "媒体库不可用，请检查数据目录权限".to_string())?;
     library.add_station(&station)?;
+    crate::desktop::refresh(&state);
     Ok(library.list_stations())
 }
 
@@ -268,6 +281,7 @@ pub fn remove_station_from_library(
         let library = guard.as_ref().ok_or_else(|| "媒体库不可用，请检查数据目录权限".to_string())?;
         library.remove_station(&uuid)?;
     }
+    crate::desktop::refresh(&state);
     library_snapshot(&state)
 }
 

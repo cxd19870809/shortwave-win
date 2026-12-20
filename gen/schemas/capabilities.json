@@ -1,1 +1,1 @@
-{}
+{"main-events":{"identifier":"main-events","description":"Allow the main window to receive native playback and track updates.","local":true,"windows":["main"],"permissions":["core:event:allow-listen","core:event:allow-unlisten"]}}

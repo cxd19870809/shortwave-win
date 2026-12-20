@@ -6,6 +6,10 @@
 
 pub mod api;
 pub mod audio;
+pub mod icy;
+pub mod desktop;
+#[cfg(windows)]
+mod windows_desktop;
 pub mod commands;
 pub mod database;
 pub mod models;
@@ -14,6 +18,21 @@ pub mod station_request;
 
 use std::sync::Arc;
 use tauri::Manager;
+
+#[cfg(test)]
+mod capability_tests {
+    #[test]
+    fn main_window_can_subscribe_to_native_playback_events() {
+        let capability: serde_json::Value = serde_json::from_str(
+            include_str!("../capabilities/main.json"),
+        ).unwrap();
+        let windows = capability["windows"].as_array().unwrap();
+        assert!(windows.iter().any(|window| window == "main"));
+        let permissions = capability["permissions"].as_array().unwrap();
+        assert!(permissions.iter().any(|permission| permission == "core:event:allow-listen"));
+        assert!(permissions.iter().any(|permission| permission == "core:event:allow-unlisten"));
+    }
+}
 
 /// Build and run the desktop application.
 pub fn run() {
@@ -49,14 +68,27 @@ pub fn run() {
             commands::update_settings,
             commands::start_recording,
             commands::stop_recording,
+            desktop::test_notification,
         ])
         .setup(|app| {
+            #[cfg(windows)]
+            if let Err(error) = unsafe { windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(windows::core::w!("de.haeckerfelix.Shortwave")) } {
+                tracing::warn!("Unable to set Windows application identity: {error}");
+            }
             api::cache::Cache::new(api::cache::cache_dir()).prune();
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_title("Shortwave");
             }
+            desktop::start(app.handle().clone());
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("failed to start Shortwave");
+        .build(tauri::generate_context!())
+        .expect("failed to build Shortwave")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                let state = app.state::<Arc<commands::AppState>>();
+                state.exiting.store(true, std::sync::atomic::Ordering::Relaxed);
+                state.engine.stop();
+            }
+        });
 }
